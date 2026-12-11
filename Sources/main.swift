@@ -1,5 +1,5 @@
-// PinchMute — triple pinch sur Nothing Ear (3a) => mute/unmute Microsoft Teams.
-// Le triple pinch envoie la commande média "previous" (AVRCP -> MediaRemote).
+// PinchMute — double pinch sur Nothing Ear (3a) => mute/unmute Microsoft Teams.
+// Le double pinch envoie la commande média "next" (AVRCP -> MediaRemote).
 // On se déclare "Now Playing" pour la recevoir, puis on envoie Cmd+Shift+M à Teams.
 import AppKit
 import MediaPlayer
@@ -38,8 +38,8 @@ if !AXIsProcessTrustedWithOptions(opts) {
 }
 
 let cc = MPRemoteCommandCenter.shared()
-cc.previousTrackCommand.isEnabled = true
-cc.previousTrackCommand.addTarget { _ in log("triple pinch"); toggleTeamsMute(); return .success }
+cc.nextTrackCommand.isEnabled = true
+cc.nextTrackCommand.addTarget { _ in log("double pinch"); toggleTeamsMute(); return .success }
 // On accepte play/pause pour ne pas perdre le statut "Now Playing", sans rien faire.
 for c in [cc.togglePlayPauseCommand, cc.playCommand, cc.pauseCommand] {
   c.isEnabled = true; c.addTarget { _ in .success }
