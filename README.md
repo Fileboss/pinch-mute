@@ -1,10 +1,10 @@
 # PinchMute
 
-Double pinch sur des **Nothing Ear (3a)** → mute / unmute dans **Microsoft Teams** (macOS).
+Triple pinch sur des **Nothing Ear (3a)** → mute / unmute dans **Microsoft Teams** (macOS).
 
 ## Principe
 
-- Le double pinch des Ear (3a) envoie la commande média « piste suivante » (AVRCP).
+- Le triple pinch des Ear (3a) envoie la commande média « piste précédente » (AVRCP).
 - PinchMute se déclare comme lecteur « Now Playing » pour recevoir cette commande,
   puis active Teams et envoie `Cmd+Shift+M` (raccourci mute de Teams), avant de rendre
   le focus à l'app précédente. Un petit « Tink » confirme.
@@ -26,6 +26,6 @@ Arrêt : `pkill PinchMute`.
 
 ## Limites
 
-- Dans l'app Nothing X, le double pinch doit rester sur « Piste suivante ».
+- Dans l'app Nothing X, le triple pinch doit rester sur « Piste précédente ».
 - Si une autre app joue du son (Deezer…), elle reprend la main sur les commandes média
-  et le double pinch passera à la piste suivante au lieu de muter.
+  et le triple pinch reviendra à la piste précédente au lieu de muter.
