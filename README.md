@@ -20,7 +20,7 @@ Petite app de barre de menus : icône ✋ pour mettre en pause / réactiver, lan
    (menu ✋ > Quitter, puis rouvrir).
 5. Optionnel : menu ✋ > **Lancer au démarrage**.
 
-Prérequis : macOS 13+, Mac Apple Silicon ou Intel, le nouveau Teams.
+Prérequis : macOS 13+, Mac Apple Silicon, le nouveau Teams.
 
 ## Principe
 
@@ -36,12 +36,20 @@ Prérequis : macOS 13+, Mac Apple Silicon ou Intel, le nouveau Teams.
 ## Compiler
 
 ```sh
-./build.sh        # build/PinchMute.app (universel arm64 + x86_64)
+./build.sh        # build/PinchMute.app (Apple Silicon)
 ./build.sh dmg    # + build/PinchMute-<version>.dmg
 ```
 
 La signature ad hoc est liée à l'identifiant `local.pinchmute` : l'autorisation
 Accessibilité survit aux recompilations.
+
+## Publier une version
+
+La CI (GitHub Actions) compile et publie le .dmg à chaque tag `v*` :
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
 
 ## Diagnostic
 

@@ -1,18 +1,14 @@
 #!/bin/sh
-# Construit PinchMute.app (universel arm64 + x86_64, icône de barre de menus, sans Dock).
+# Construit PinchMute.app (Apple Silicon, icône de barre de menus, sans Dock).
 #   ./build.sh       -> build/PinchMute.app
 #   ./build.sh dmg   -> build/PinchMute-<version>.dmg en plus
 set -e
 cd "$(dirname "$0")"
-VERSION=1.0.0
+VERSION=${VERSION:-1.0.0}  # surchargé par la CI à partir du tag
 APP=build/PinchMute.app
 rm -rf build && mkdir -p "$APP/Contents/MacOS"
 
-for arch in arm64 x86_64; do
-  swiftc -O -target "$arch-apple-macos13" Sources/main.swift -o "build/PinchMute-$arch"
-done
-lipo -create build/PinchMute-arm64 build/PinchMute-x86_64 -output "$APP/Contents/MacOS/PinchMute"
-rm build/PinchMute-arm64 build/PinchMute-x86_64
+swiftc -O -target arm64-apple-macos13 Sources/main.swift -o "$APP/Contents/MacOS/PinchMute"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
