@@ -17,5 +17,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+# Exigence fixée sur l'identifiant : l'autorisation Accessibilité survit aux recompilations.
+codesign --force --sign - -r='designated => identifier "local.pinchmute"' "$APP"
 echo "OK -> $APP"
