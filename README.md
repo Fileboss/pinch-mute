@@ -29,3 +29,13 @@ Arrêt : `pkill PinchMute`.
 - Dans l'app Nothing X, le triple pinch doit rester sur « Piste précédente ».
 - Si une autre app joue du son (Deezer…), elle reprend la main sur les commandes média
   et le triple pinch reviendra à la piste précédente au lieu de muter.
+
+## Après une recompilation
+
+La signature change à chaque build : l'autorisation Accessibilité devient caduque
+(l'interrupteur reste bleu mais ne sert plus). Réinitialiser puis relancer :
+
+```sh
+tccutil reset Accessibility local.pinchmute
+pkill PinchMute; open build/PinchMute.app
+```
