@@ -36,7 +36,11 @@ func teamsApp() -> NSRunningApplication? {
 
 func teamsWindows(_ app: NSRunningApplication) -> [AXUIElement] {
   let ax = AXUIElementCreateApplication(app.processIdentifier)
-  AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)  // active l'arbre AX de la WebView
+  // Sans lecteur d'écran, Teams (Chromium / WebView) n'expose pas ses boutons.
+  // AXManualAccessibility (Electron) et AXEnhancedUserInterface (Chromium) forcent l'arbre d'accessibilité.
+  for a in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+    AXUIElementSetAttributeValue(ax, a as CFString, kCFBooleanTrue)
+  }
   return attr(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []
 }
 
@@ -232,7 +236,16 @@ let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] a
 if !AXIsProcessTrustedWithOptions(opts) {
   log("Autorise PinchMute dans Réglages > Confidentialité > Accessibilité, puis relance-le.")
 }
-if let app = teamsApp() { _ = teamsWindows(app) }  // prépare l'arbre AX de Teams dès le lancement
+// Prépare l'arbre d'accessibilité de Teams dès maintenant, et à chaque lancement de Teams,
+// pour que le premier pinch trouve directement le bouton.
+if let app = teamsApp() { _ = teamsWindows(app) }
+NSWorkspace.shared.notificationCenter.addObserver(
+  forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+) { note in
+  guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+        teamsBundleIDs.contains(app.bundleIdentifier ?? "") else { return }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 5) { _ = teamsWindows(app) }
+}
 
 NSApplication.shared.setActivationPolicy(.accessory)
 let menuBar = MenuBar()
