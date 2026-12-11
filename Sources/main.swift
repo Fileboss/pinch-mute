@@ -4,6 +4,7 @@
 // mais bluetoothd le note dans le journal système : on suit ce journal et on clique le bouton
 // micro de Teams via l'API d'accessibilité.
 import AppKit
+import Carbon
 import ServiceManagement
 
 let teamsBundleIDs = ["com.microsoft.teams2", "com.microsoft.teams"]
@@ -65,6 +66,25 @@ func pressMicButton(_ app: NSRunningApplication) -> Bool {
   return pressed
 }
 
+// Code de la touche qui produit `char` avec la disposition de clavier actuelle
+// (AZERTY, QWERTY… : la touche M n'est pas au même endroit).
+func keyCode(for char: Character) -> CGKeyCode? {
+  guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+        let ptr = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+  let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { raw -> CGKeyCode? in
+    let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress!
+    for code in 0..<128 {
+      var dead: UInt32 = 0, len = 0
+      var chars = [UniChar](repeating: 0, count: 4)
+      let err = UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+        OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &len, &chars)
+      if err == noErr, len == 1, String(utf16CodeUnits: chars, count: 1) == String(char) { return CGKeyCode(code) }
+    }
+    return nil
+  }
+}
+
 // Plan B : raccourci Cmd+Shift+M envoyé à Teams (fiable sur l'ancien Teams).
 func sendMuteShortcut(_ app: NSRunningApplication) {
   let previous = NSWorkspace.shared.frontmostApplication
@@ -72,7 +92,7 @@ func sendMuteShortcut(_ app: NSRunningApplication) {
   DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
     let src = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
-      let e = CGEvent(keyboardEventSource: src, virtualKey: 46 /* M */, keyDown: down)
+      let e = CGEvent(keyboardEventSource: src, virtualKey: keyCode(for: "m") ?? 46, keyDown: down)
       e?.flags = [.maskCommand, .maskShift]
       e?.post(tap: .cghidEventTap)
     }
