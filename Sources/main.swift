@@ -12,7 +12,7 @@ func log(_ s: String) { print("\(Date()) \(s)"); fflush(stdout) }
 func toggleTeamsMute() {
   guard let teams = NSWorkspace.shared.runningApplications.first(where: {
     teamsBundleIDs.contains($0.bundleIdentifier ?? "")
-  }) else { log("Teams n'est pas lancé"); NSSound.beep(); return }
+  }) else { log("Teams n'est pas lancé"); NSSound(named: "Basso")?.play(); return }
 
   let previous = NSWorkspace.shared.frontmostApplication
   teams.activate()
