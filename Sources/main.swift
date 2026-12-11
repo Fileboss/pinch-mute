@@ -40,9 +40,10 @@ func teamsWindows(_ app: NSRunningApplication) -> [AXUIElement] {
 }
 
 // Bouton micro de la barre de réunion :
-// FR "Couper le micro" / "Réactiver le micro", EN "Mute" / "Unmute" / "... mic ...".
+// nouveau Teams FR "Couper le micro" / "Réactiver le micro",
+// ancien Teams FR "Désactiver le micro" / "Activer le micro", EN "Mute" / "Unmute" / "... mic ...".
 let micPattern = try! NSRegularExpression(
-  pattern: #"^(couper|réactiver|activer) le micro|^(un)?mute\b|\bmic\b"#, options: [.caseInsensitive])
+  pattern: #"(couper|activer) le micro|^(un)?mute\b|\bmic\b"#, options: [.caseInsensitive])
 
 func isMicButton(_ el: AXUIElement) -> Bool {
   guard (attr(el, kAXRoleAttribute) as? String) == kAXButtonRole else { return false }
@@ -50,8 +51,7 @@ func isMicButton(_ el: AXUIElement) -> Bool {
   return micPattern.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) != nil
 }
 
-func toggleTeamsMute() {
-  guard let app = teamsApp() else { log("Teams n'est pas lancé"); NSSound(named: "Basso")?.play(); return }
+func pressMicButton(_ app: NSRunningApplication) -> Bool {
   var pressed = false
   for w in teamsWindows(app) {
     _ = walk(w) { el, _ in
@@ -62,7 +62,36 @@ func toggleTeamsMute() {
     }
     if pressed { break }
   }
-  if pressed { NSSound(named: "Tink")?.play() } else { log("bouton micro introuvable"); NSSound(named: "Basso")?.play() }
+  return pressed
+}
+
+// Plan B : raccourci Cmd+Shift+M envoyé à Teams (fiable sur l'ancien Teams).
+func sendMuteShortcut(_ app: NSRunningApplication) {
+  let previous = NSWorkspace.shared.frontmostApplication
+  app.activate()
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+    let src = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+      let e = CGEvent(keyboardEventSource: src, virtualKey: 46 /* M */, keyDown: down)
+      e?.flags = [.maskCommand, .maskShift]
+      e?.post(tap: .cghidEventTap)
+    }
+    log("bouton micro introuvable : Cmd+Shift+M envoyé à Teams")
+    NSSound(named: "Pop")?.play()
+    if let previous, previous != app {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { previous.activate() }
+    }
+  }
+}
+
+func toggleTeamsMute() {
+  guard let app = teamsApp() else { log("Teams n'est pas lancé"); NSSound(named: "Basso")?.play(); return }
+  guard AXIsProcessTrusted() else { log("autorisation Accessibilité manquante"); NSSound(named: "Basso")?.play(); return }
+  if pressMicButton(app) { NSSound(named: "Tink")?.play(); return }
+  // L'arbre d'accessibilité de Teams peut se construire en différé : on réessaie une fois.
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+    if pressMicButton(app) { NSSound(named: "Tink")?.play() } else { sendMuteShortcut(app) }
+  }
 }
 
 // MARK: - Mode diagnostic : PinchMute --dump [--all] liste les boutons (ou tout) des fenêtres Teams

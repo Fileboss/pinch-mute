@@ -20,7 +20,7 @@ Petite app de barre de menus : icône ✋ pour mettre en pause / réactiver, lan
    (menu ✋ > Quitter, puis rouvrir).
 5. Optionnel : menu ✋ > **Lancer au démarrage**.
 
-Prérequis : macOS 13+, Mac Apple Silicon, le nouveau Teams.
+Prérequis : macOS 13+, Mac Apple Silicon, Teams (nouveau ou ancien « classic »).
 
 ## Principe
 
@@ -28,9 +28,11 @@ Prérequis : macOS 13+, Mac Apple Silicon, le nouveau Teams.
   la commande « raccrocher » (`AT+CHUP`). macOS ne raccroche pas, mais `bluetoothd`
   l'écrit dans le journal système.
 - PinchMute suit ce journal (`log stream`) et, à chaque `AT+CHUP`, clique le bouton
-  micro de Teams (« Couper le micro » / « Réactiver le micro », « Mute » / « Unmute »)
-  via l'API d'accessibilité, sans voler le focus. Un « Tink » confirme ; un « Basso »
-  signale un échec.
+  micro de Teams (« Couper / Réactiver le micro », « Désactiver / Activer le micro »,
+  « Mute » / « Unmute ») via l'API d'accessibilité, sans voler le focus.
+  Si le bouton reste introuvable, il envoie le raccourci `Cmd+Shift+M` à Teams.
+- Sons : « Tink » = bouton cliqué, « Pop » = raccourci envoyé (plan B),
+  « Basso » = échec (Teams non lancé ou autorisation Accessibilité manquante).
 - Hors appel, rien n'est intercepté : le pinch garde son comportement normal (lecture/pause).
 
 ## Compiler
