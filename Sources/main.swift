@@ -1,8 +1,10 @@
 // PinchMute — simple pinch sur Nothing Ear (3a) pendant un appel => mute/unmute Microsoft Teams.
 //
 // En appel (profil HFP), le simple pinch envoie "raccrocher" (AT+CHUP). macOS ne raccroche pas,
-// mais bluetoothd le note dans le journal système : on suit ce journal.
+// mais bluetoothd le note dans le journal système : on suit ce journal et on clique le bouton
+// micro de Teams via l'API d'accessibilité.
 import AppKit
+import ServiceManagement
 
 let teamsBundleIDs = ["com.microsoft.teams2", "com.microsoft.teams"]
 
@@ -37,12 +39,15 @@ func teamsWindows(_ app: NSRunningApplication) -> [AXUIElement] {
   return attr(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []
 }
 
-// Bouton micro de la barre de réunion : "Couper le micro" / "Réactiver le micro" (FR), "Mute" / "Unmute" (EN).
+// Bouton micro de la barre de réunion :
+// FR "Couper le micro" / "Réactiver le micro", EN "Mute" / "Unmute" / "... mic ...".
+let micPattern = try! NSRegularExpression(
+  pattern: #"^(couper|réactiver|activer) le micro|^(un)?mute\b|\bmic\b"#, options: [.caseInsensitive])
+
 func isMicButton(_ el: AXUIElement) -> Bool {
   guard (attr(el, kAXRoleAttribute) as? String) == kAXButtonRole else { return false }
-  let l = label(el).lowercased()
-  return l.hasPrefix("couper le micro") || l.hasPrefix("réactiver le micro") || l.hasPrefix("activer le micro")
-    || l.hasPrefix("mute") || l.hasPrefix("unmute")
+  let l = label(el)
+  return micPattern.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) != nil
 }
 
 func toggleTeamsMute() {
@@ -60,7 +65,7 @@ func toggleTeamsMute() {
   if pressed { NSSound(named: "Tink")?.play() } else { log("bouton micro introuvable"); NSSound(named: "Basso")?.play() }
 }
 
-// MARK: - Mode diagnostic : PinchMute --dump liste les boutons de Teams
+// MARK: - Mode diagnostic : PinchMute --dump [--all] liste les boutons (ou tout) des fenêtres Teams
 
 if CommandLine.arguments.contains("--dump") {
   guard let app = teamsApp() else { log("Teams n'est pas lancé"); exit(1) }
@@ -76,41 +81,121 @@ if CommandLine.arguments.contains("--dump") {
   exit(0)
 }
 
-// MARK: - Démarrage
+// MARK: - Écoute des pinches (journal de bluetoothd)
 
-let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-if !AXIsProcessTrustedWithOptions(opts) {
-  log("Autorise PinchMute dans Réglages > Confidentialité > Accessibilité, puis relance-le.")
-}
+final class PinchWatcher {
+  private var stream: Process?
+  private var lastToggle = Date.distantPast
 
-if let app = teamsApp() { _ = teamsWindows(app) }  // prépare l'arbre AX de Teams dès le lancement
+  var isRunning: Bool { stream?.isRunning ?? false }
 
-// Suivi du journal système : chaque AT+CHUP reçu par bluetoothd = un pinch.
-let stream = Process()
-stream.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-stream.arguments = ["stream", "--style", "compact", "--predicate",
-  #"process == "bluetoothd" AND eventMessage CONTAINS "AT+CHUP""#]
-let pipe = Pipe()
-stream.standardOutput = pipe
-var lastToggle = Date.distantPast
-pipe.fileHandleForReading.readabilityHandler = { h in
-  guard let text = String(data: h.availableData, encoding: .utf8), text.contains("(AT+CHUP)") else { return }
-  DispatchQueue.main.async {
+  func start() {
+    guard !isRunning else { return }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+    p.arguments = ["stream", "--style", "compact", "--predicate",
+      #"process == "bluetoothd" AND eventMessage CONTAINS "AT+CHUP""#]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+      guard let text = String(data: h.availableData, encoding: .utf8), text.contains("(AT+CHUP)") else { return }
+      DispatchQueue.main.async { self?.pinched() }
+    }
+    do { try p.run(); stream = p; log("écoute active") } catch { log("log stream impossible : \(error)") }
+  }
+
+  func stop() {
+    stream?.terminate(); stream = nil; log("écoute en pause")
+  }
+
+  private func pinched() {
     guard Date().timeIntervalSince(lastToggle) > 0.5 else { return }  // anti-doublon
     lastToggle = Date()
     log("pinch (AT+CHUP)")
     toggleTeamsMute()
   }
 }
-stream.terminationHandler = { _ in log("log stream arrêté"); exit(1) }
-try! stream.run()
 
-// Arrêter le "log stream" enfant quand on quitte (pkill PinchMute).
-signal(SIGTERM, SIG_IGN)
-let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-term.setEventHandler { stream.terminate(); exit(0) }
-term.resume()
+// MARK: - Icône de barre de menus
+
+final class MenuBar: NSObject {
+  let watcher = PinchWatcher()
+  let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  let toggleItem = NSMenuItem(title: "Actif", action: #selector(toggleEnabled), keyEquivalent: "")
+  let loginItem = NSMenuItem(title: "Lancer au démarrage", action: #selector(toggleLogin), keyEquivalent: "")
+  let axItem = NSMenuItem(title: "⚠︎ Autoriser dans Accessibilité…", action: #selector(openAXSettings), keyEquivalent: "")
+
+  var enabled: Bool {
+    get { UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: "enabled") }
+  }
+
+  override init() {
+    super.init()
+    let menu = NSMenu()
+    menu.delegate = self
+    for i in [toggleItem, loginItem, axItem] { i.target = self }
+    menu.addItem(toggleItem)
+    menu.addItem(loginItem)
+    menu.addItem(axItem)
+    menu.addItem(.separator())
+    menu.addItem(NSMenuItem(title: "Quitter PinchMute", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    item.menu = menu
+    apply()
+  }
+
+  func apply() {
+    enabled ? watcher.start() : watcher.stop()
+    let symbol = enabled ? "hand.pinch.fill" : "hand.pinch"
+    let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "PinchMute")
+      ?? NSImage(systemSymbolName: enabled ? "mic.fill" : "mic.slash", accessibilityDescription: "PinchMute")
+    img?.isTemplate = true
+    item.button?.image = img
+    item.button?.appearsDisabled = !enabled
+    item.button?.toolTip = enabled ? "PinchMute : actif" : "PinchMute : en pause"
+  }
+
+  @objc func toggleEnabled() { enabled.toggle(); apply() }
+
+  @objc func toggleLogin() {
+    do {
+      if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+      else { try SMAppService.mainApp.register() }
+    } catch { log("lancement au démarrage : \(error)") }
+  }
+
+  @objc func openAXSettings() {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+  }
+}
+
+extension MenuBar: NSMenuDelegate {
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    toggleItem.state = enabled ? .on : .off
+    loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    axItem.isHidden = AXIsProcessTrusted()
+  }
+}
+
+// MARK: - Démarrage
+
+let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+if !AXIsProcessTrustedWithOptions(opts) {
+  log("Autorise PinchMute dans Réglages > Confidentialité > Accessibilité, puis relance-le.")
+}
+if let app = teamsApp() { _ = teamsWindows(app) }  // prépare l'arbre AX de Teams dès le lancement
 
 NSApplication.shared.setActivationPolicy(.accessory)
+let menuBar = MenuBar()
+
+// Arrêter le "log stream" enfant quand on quitte (menu Quitter ou pkill PinchMute).
+signal(SIGTERM, SIG_IGN)
+let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+term.setEventHandler { NSApplication.shared.terminate(nil) }
+term.resume()
+NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+  menuBar.watcher.stop()
+}
+
 log("PinchMute prêt")
 NSApplication.shared.run()
